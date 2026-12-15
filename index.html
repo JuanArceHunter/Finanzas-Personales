@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Mis Finanzas Personales</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { background-color: #0f172a; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; }
+    .chip-active { background-color: #10b981 !important; color: #064e3b !important; font-weight: 700; border-color: #10b981 !important; }
+    .chip-expense-active { background-color: #ef4444 !important; color: #ffffff !important; font-weight: 700; }
+    .chip-income-active { background-color: #10b981 !important; color: #064e3b !important; font-weight: 700; }
+    /* Ocultar scrollbars en carruseles táctiles */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="min-h-screen pb-16">
+
+  <!-- PANTALLA DE LOGIN (Solo se muestra si no hay sesión activa) -->
+  <div id="auth-screen" class="min-h-screen flex items-center justify-center p-4 hidden">
+    <div class="w-full max-w-sm bg-slate-800/90 border border-slate-700 rounded-2xl p-6 shadow-2xl">
+      <div class="text-center mb-6">
+        <div class="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-emerald-500/20 text-emerald-400 text-2xl mb-3">💰</div>
+        <h1 class="text-xl font-bold text-white">Finanzas Personales</h1>
+        <p class="text-xs text-slate-400 mt-1">Acceso privado protegido con Supabase Auth</p>
+      </div>
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Correo electrónico</label>
+          <input type="email" id="login-email" required placeholder="tu_correo@ejemplo.com"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Contraseña</label>
+          <input type="password" id="login-password" required placeholder="••••••••"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
+        </div>
+        <p id="login-error" class="text-xs text-rose-400 hidden"></p>
+        <button type="submit" id="login-btn"
+          class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">
+          Entrar a mi panel
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- APLICACIÓN PRINCIPAL EN UNA SOLA PANTALLA -->
+  <div id="app-screen" class="max-w-2xl mx-auto px-4 pt-4 space-y-6 hidden">
+
+    <!-- CABECERA Y SELECTOR DE MES -->
+    <header class="flex items-center justify-between bg-slate-800/80 border border-slate-700/80 rounded-2xl px-4 py-3 sticky top-2 z-30 backdrop-blur">
+      <div>
+        <h1 class="text-base font-bold text-white leading-tight">Control Financiero</h1>
+        <p id="user-badge" class="text-[11px] text-slate-400"></p>
+      </div>
+      <div class="flex items-center gap-2">
+        <input type="month" id="month-filter"
+          class="bg-slate-900 border border-slate-700 text-xs text-white rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-emerald-500" />
+        <button id="logout-btn" title="Cerrar sesión"
+          class="p-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-400 hover:text-rose-400 text-xs">
+          Salir
+        </button>
+      </div>
+    </header>
+
+    <!-- BLOQUE 1: REGISTRO RÁPIDO (Reemplaza al Google Form) -->
+    <section class="bg-slate-800/70 border border-slate-700 rounded-2xl p-4 shadow-lg">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-emerald-400">1. Registro Rápido</h2>
+        <div class="grid grid-cols-2 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-700">
+          <button type="button" id="btn-type-expense" onclick="setMovementType('expense')"
+            class="px-3 py-1 rounded-lg text-xs transition chip-expense-active">Gasto (-)</button>
+          <button type="button" id="btn-type-income" onclick="setMovementType('income')"
+            class="px-3 py-1 rounded-lg text-xs text-slate-400 transition">Ingreso (+)</button>
+        </div>
+      </div>
+
+      <form id="tx-form" class="space-y-3.5">
+        <!-- Monto y Fecha -->
+        <div class="grid grid-cols-12 gap-2.5">
+          <div class="col-span-7">
+            <label class="block text-[11px] text-slate-400 mb-1">Monto (S/)</label>
+            <input type="number" step="0.01" min="0.10" id="tx-amount" required placeholder="0.00"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-lg font-bold text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div class="col-span-5">
+            <label class="block text-[11px] text-slate-400 mb-1">Fecha</label>
+            <input type="date" id="tx-date" required
+              class="w-full px-2.5 py-3 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+
+        <!-- Tipo de gasto (solo visible si es Gasto) -->
+        <div id="expense-kind-box">
+          <label class="block text-[11px] text-slate-400 mb-1">Tipo de Gasto</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" data-kind="variable" onclick="selectChip('kind', 'variable', this)"
+              class="kind-chip py-2 rounded-xl border border-slate-700 bg-slate-900 text-xs text-slate-300 chip-active">Variable</button>
+            <button type="button" data-kind="fixed" onclick="selectChip('kind', 'fixed', this)"
+              class="kind-chip py-2 rounded-xl border border-slate-700 bg-slate-900 text-xs text-slate-300">Fijo</button>
+            <button type="button" data-kind="extraordinary" onclick="selectChip('kind', 'extraordinary', this)"
+              class="kind-chip py-2 rounded-xl border border-slate-700 bg-slate-900 text-xs text-slate-300">Extraordinario</button>
+          </div>
+        </div>
+
+        <!-- Categoría -->
+        <div>
+          <label class="block text-[11px] text-slate-400 mb-1">Categoría</label>
+          <div id="category-chips" class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="selectChip('category', 'Alimentos', this)"
+              class="cat-chip px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900 text-xs text-slate-300 chip-active">🍽️ Alimentos</button>
+            <button type="button" onclick="selectChip('category', 'Transporte', this)"
+              class="cat-chip px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900 text-xs text-slate-300">🚌 Transporte</button>
+            <button type="button" onclick="selectChip('category', 'Universidad', this)"
+              class="cat-chip px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900 text-xs text-slate-300">🎓 Universidad</button>
+            <button type="button" onclick="selectChip('category', 'Servicios', this)"
+              class="cat-chip px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900 text-xs text-slate-300">📱 Servicios</button>
+            <button type="button" onclick="selectChip('category', 'Otros', this)"
+              class="cat-chip px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900 text-xs text-slate-300">📦 Otros</button>
+          </div>
+        </div>
+
+        <!-- Medio de pago y Cuenta bancaria/efectivo -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Medio de Pago</label>
+            <select id="tx-payment"
+              class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-500">
+              <option value="Yape">Yape</option>
+              <option value="Plin">Plin</option>
+              <option value="Efectivo">Efectivo</option>
+              <option value="Transferencia">Transferencia</option>
+              <option value="Tarjeta">Tarjeta</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Cuenta afectada</label>
+            <select id="tx-account"
+              class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-500">
+              <option value="">Cargando cuentas...</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Atajos rápidos de tu rutina + Descripción -->
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-[11px] text-slate-400">Descripción / Atajo rápido</label>
+          </div>
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1.5">
+            <button type="button" onclick="quickFill('Desayuno', 3.00, 'Alimentos')"
+              class="shrink-0 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-300 hover:border-emerald-500">Desayuno S/ 3</button>
+            <button type="button" onclick="quickFill('Almuerzo', 8.00, 'Alimentos')"
+              class="shrink-0 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-300 hover:border-emerald-500">Almuerzo S/ 8</button>
+            <button type="button" onclick="quickFill('Pasaje Trabajo', 3.00, 'Transporte')"
+              class="shrink-0 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-300 hover:border-emerald-500">Pasaje Trabajo S/ 3</button>
+            <button type="button" onclick="quickFill('Pasaje Universidad', 2.00, 'Universidad')"
+              class="shrink-0 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-300 hover:border-emerald-500">Pasaje Uni S/ 2</button>
+          </div>
+          <input type="text" id="tx-desc" placeholder="Ej. Almuerzo menú, pasaje, recarga..."
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <button type="submit" id="save-tx-btn"
+          class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/10 transition">
+          Guardar Movimiento
+        </button>
+      </form>
+    </section>
+
+    <!-- BLOQUE 2: LISTADO DE MOVIMIENTOS DEL MES -->
+    <section class="bg-slate-800/70 border border-slate-700 rounded-2xl p-4 shadow-lg">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-sky-400">2. Movimientos del Mes</h2>
+        <div class="flex gap-1.5">
+          <select id="filter-category" onchange="renderTransactions()"
+            class="bg-slate-900 border border-slate-700 text-[11px] text-slate-300 rounded-lg px-2 py-1">
+            <option value="ALL">Todas las categorías</option>
+            <option value="Alimentos">Alimentos</option>
+            <option value="Transporte">Transporte</option>
+            <option value="Universidad">Universidad</option>
+            <option value="Servicios">Servicios</option>
+            <option value="Otros">Otros</option>
+          </select>
+          <select id="filter-payment" onchange="renderTransactions()"
+            class="bg-slate-900 border border-slate-700 text-[11px] text-slate-300 rounded-lg px-2 py-1">
+            <option value="ALL">Todo pago</option>
+            <option value="Yape">Yape</option>
+            <option value="Plin">Plin</option>
+            <option value="Efectivo">Efectivo</option>
+            <option value="Transferencia">Transferencia</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="tx-list" class="space-y-2 max-h-80 overflow-y-auto pr-1">
+        <p class="text-xs text-slate-400 text-center py-6">Cargando movimientos...</p>
+      </div>
+    </section>
+
+    <!-- BLOQUE 3: BALANCE, CUENTAS, GRÁFICAS Y REPORTE -->
+    <section class="bg-slate-800/70 border border-slate-700 rounded-2xl p-4 shadow-lg space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-amber-400">3. Balance y Reportes</h2>
+        <button onclick="exportCSV()"
+          class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400 text-[11px] text-amber-300 font-medium">
+          ⬇ Exportar CSV
+        </button>
+      </div>
+
+      <!-- KPIs del Mes -->
+      <div class="grid grid-cols-3 gap-2">
+        <div class="bg-slate-900/90 border border-slate-700/80 rounded-xl p-3">
+          <p class="text-[10px] text-slate-400 uppercase">Ingresos Mes</p>
+          <p id="kpi-income" class="text-sm font-bold text-emerald-400 mt-0.5">S/ 0.00</p>
+        </div>
+        <div class="bg-slate-900/90 border border-slate-700/80 rounded-xl p-3">
+          <p class="text-[10px] text-slate-400 uppercase">Gastos Mes</p>
+          <p id="kpi-expense" class="text-sm font-bold text-rose-400 mt-0.5">S/ 0.00</p>
+        </div>
+        <div class="bg-slate-900/90 border border-slate-700/80 rounded-xl p-3">
+          <p class="text-[10px] text-slate-400 uppercase">Flujo Neto</p>
+          <p id="kpi-net" class="text-sm font-bold text-white mt-0.5">S/ 0.00</p>
+        </div>
+      </div>
+
+      <!-- Termómetro contra tu presupuesto base mensual (S/ 374 rutina) -->
+      <div class="bg-slate-900/90 border border-slate-700/80 rounded-xl p-3">
+        <div class="flex justify-between text-xs mb-1.5">
+          <span class="text-slate-300 font-medium">Gasto vs. Meta Rutina Base (S/ 374.00)</span>
+          <span id="budget-pct" class="font-bold text-emerald-400">0%</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="budget-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Saldos por Cuenta / Banco -->
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <p class="text-xs font-semibold text-slate-300">Saldos por Cuenta</p>
+          <p id="total-patrimony" class="text-xs font-bold text-emerald-400">Total: S/ 0.00</p>
+        </div>
+        <div id="accounts-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+      </div>
+
+      <!-- Gráficas -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+        <div class="bg-slate-900/90 border border-slate-700/80 rounded-xl p-3">
+          <p class="text-xs font-semibold text-slate-300 mb-2 text-center">Gastos por Categoría</p>
+          <div class="h-48 flex items-center justify-center">
+            <canvas id="chart-category"></canvas>
+          </div>
+        </div>
+        <div class="bg-slate-900/90 border border-slate-700/80 rounded-xl p-3">
+          <p class="text-xs font-semibold text-slate-300 mb-2 text-center">Fijo vs. Variable vs. Extra</p>
+          <div class="h-48 flex items-center justify-center">
+            <canvas id="chart-kind"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. CONFIGURACIÓN DE SUPABASE (Reemplaza con tus claves reales de Supabase)
+    // =========================================================================
+    const SUPABASE_URL = 'https://TU_PROYECTO.supabase.co';
+    const SUPABASE_ANON_KEY = 'TU_SUPABASE_ANON_KEY';
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // Estado de la aplicación
+    let state = {
+      movementType: 'expense',
+      expenseKind: 'variable',
+      category: 'Alimentos',
+      accounts: [],
+      transactions: [],
+      charts: { category: null, kind: null }
+    };
+
+    // Inicializar fechas por defecto (hoy y mes actual)
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const dd = String(today.getDate()).padStart(2, '0');
+    document.getElementById('tx-date').value = `${yyyy}-${mm}-${dd}`;
+    document.getElementById('month-filter').value = `${yyyy}-${mm}`;
+
+    // =========================================================================
+    // 2. AUTENTICACIÓN Y ARRANQUE
+    // =========================================================================
+    async function init() {
+      const { data: { session } } = await sb.auth.getSession();
+      handleSession(session);
+      sb.auth.onAuthStateChange((_event, session) => handleSession(session));
+    }
+
+    function handleSession(session) {
+      const authScreen = document.getElementById('auth-screen');
+      const appScreen = document.getElementById('app-screen');
+      if (session) {
+        authScreen.classList.add('hidden');
+        appScreen.classList.remove('hidden');
+        document.getElementById('user-badge').textContent = session.user.email;
+        loadAllData();
+      } else {
+        appScreen.classList.add('hidden');
+        authScreen.classList.remove('hidden');
+      }
+    }
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('login-email').value.trim();
+      const password = document.getElementById('login-password').value;
+      const errEl = document.getElementById('login-error');
+      const btn = document.getElementById('login-btn');
+
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      btn.textContent = 'Verificando...';
+
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      btn.disabled = false;
+      btn.textContent = 'Entrar a mi panel';
+
+      if (error) {
+        errEl.textContent = 'Credenciales inválidas o usuario no autorizado.';
+        errEl.classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('logout-btn').addEventListener('click', async () => {
+      await sb.auth.signOut();
+    });
+
+    document.getElementById('month-filter').addEventListener('change', loadTransactions);
+
+    // =========================================================================
+    // 3. INTERACCIONES DEL FORMULARIO RÁPIDO
+    // =========================================================================
+    function setMovementType(type) {
+      state.movementType = type;
+      const btnExp = document.getElementById('btn-type-expense');
+      const btnInc = document.getElementById('btn-type-income');
+      const kindBox = document.getElementById('expense-kind-box');
+
+      if (type === 'expense') {
+        btnExp.className = 'px-3 py-1 rounded-lg text-xs transition chip-expense-active';
+        btnInc.className = 'px-3 py-1 rounded-lg text-xs text-slate-400 transition';
+        kindBox.classList.remove('hidden');
+      } else {
+        btnInc.className = 'px-3 py-1 rounded-lg text-xs transition chip-income-active';
+        btnExp.className = 'px-3 py-1 rounded-lg text-xs text-slate-400 transition';
+        kindBox.classList.add('hidden');
+      }
+    }
+
+    function selectChip(group, value, el) {
+      if (group === 'kind') {
+        state.expenseKind = value;
+        document.querySelectorAll('.kind-chip').forEach(b => b.classList.remove('chip-active'));
+      } else if (group === 'category') {
+        state.category = value;
+        document.querySelectorAll('.cat-chip').forEach(b => b.classList.remove('chip-active'));
+      }
+      el.classList.add('chip-active');
+    }
+
+    function quickFill(desc, amount, category) {
+      setMovementType('expense');
+      document.getElementById('tx-desc').value = desc;
+      document.getElementById('tx-amount').value = amount.toFixed(2);
+      const targetBtn = Array.from(document.querySelectorAll('.cat-chip'))
+        .find(b => b.textContent.includes(category));
+      if (targetBtn) selectChip('category', category, targetBtn);
+    }
+
+    // =========================================================================
+    // 4. LECTURA Y ESCRITURA EN SUPABASE
+    // =========================================================================
+    async function loadAllData() {
+      await Promise.all([loadAccounts(), loadTransactions()]);
+    }
+
+    async function loadAccounts() {
+      const { data, error } = await sb.from('accounts').select('*').order('name');
+      if (error) return console.error(error);
+      state.accounts = data || [];
+
+      const select = document.getElementById('tx-account');
+      select.innerHTML = state.accounts.map(a =>
+        `<option value="${a.id}">${a.name} (S/ ${Number(a.current_balance).toFixed(2)})</option>`
+      ).join('');
+
+      const total = state.accounts.reduce((sum, a) => sum + Number(a.current_balance), 0);
+      document.getElementById('total-patrimony').textContent = `Total: S/ ${total.toFixed(2)}`;
+
+      document.getElementById('accounts-grid').innerHTML = state.accounts.map(a => `
+        <div class="bg-slate-900/90 border border-slate-700/80 rounded-xl p-2.5">
+          <p class="text-[11px] text-slate-400">${a.name}</p>
+          <p class="text-xs font-bold text-white mt-0.5">S/ ${Number(a.current_balance).toFixed(2)}</p>
+        </div>
+      `).join('');
+    }
+
+    async function loadTransactions() {
+      const monthVal = document.getElementById('month-filter').value; // YYYY-MM
+      const [year, month] = monthVal.split('-').map(Number);
+      const startDate = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0)).toISOString();
+      const endDate = new Date(Date.UTC(year, month, 1, 0, 0, 0)).toISOString();
+
+      const { data, error } = await sb
+        .from('transactions')
+        .select('*, accounts(name)')
+        .gte('occurred_at', startDate)
+        .lt('occurred_at', endDate)
+        .order('occurred_at', { ascending: false });
+
+      if (error) return console.error(error);
+      state.transactions = data || [];
+      renderTransactions();
+      renderDashboard();
+    }
+
+    document.getElementById('tx-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('save-tx-btn');
+      btn.disabled = true;
+      btn.textContent = 'Guardando...';
+
+      const dateStr = document.getElementById('tx-date').value;
+      const amount = parseFloat(document.getElementById('tx-amount').value);
+      const paymentMethod = document.getElementById('tx-payment').value;
+      const accountId = document.getElementById('tx-account').value || null;
+      const description = document.getElementById('tx-desc').value.trim() || state.category;
+
+      const payload = {
+        occurred_at: `${dateStr}T12:00:00-05:00`,
+        movement_type: state.movementType,
+        expense_kind: state.movementType === 'expense' ? state.expenseKind : null,
+        category: state.movementType === 'income' ? 'Ingreso' : state.category,
+        description,
+        payment_method: paymentMethod,
+        amount,
+        account_id: accountId
+      };
+
+      const { error } = await sb.from('transactions').insert([payload]);
+      btn.disabled = false;
+      btn.textContent = 'Guardar Movimiento';
+
+      if (error) {
+        alert('Error al guardar: ' + error.message);
+        return;
+      }
+
+      document.getElementById('tx-amount').value = '';
+      document.getElementById('tx-desc').value = '';
+      await loadAllData();
+    });
+
+    async function deleteTx(id) {
+      if (!confirm('¿Eliminar este movimiento? Se revertirá el saldo de la cuenta.')) return;
+      const { error } = await sb.from('transactions').delete().eq('id', id);
+      if (error) return alert('Error al eliminar: ' + error.message);
+      await loadAllData();
+    }
+
+    // =========================================================================
+    // 5. RENDERIZADO DE LISTA, KPIS, GRÁFICAS Y EXPORTACIÓN
+    // =========================================================================
+    function renderTransactions() {
+      const catFilter = document.getElementById('filter-category').value;
+      const payFilter = document.getElementById('filter-payment').value;
+
+      const filtered = state.transactions.filter(t => {
+        const matchCat = catFilter === 'ALL' || t.category === catFilter;
+        const matchPay = payFilter === 'ALL' || t.payment_method === payFilter;
+        return matchCat && matchPay;
+      });
+
+      const listEl = document.getElementById('tx-list');
+      if (!filtered.length) {
+        listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">No hay movimientos registrados con este filtro.</p>`;
+        return;
+      }
+
+      const kindLabels = { fixed: 'Fijo', variable: 'Variable', extraordinary: 'Extra' };
+
+      listEl.innerHTML = filtered.map(t => {
+        const isExp = t.movement_type === 'expense';
+        const dateLabel = new Date(t.occurred_at).toLocaleDateString('es-PE', { day: '2-digit', month: 'short' });
+        const accName = t.accounts?.name ? ` • ${t.accounts.name}` : '';
+        const kindBadge = t.expense_kind ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-400">${kindLabels[t.expense_kind]}</span>` : '';
+
+        return `
+          <div class="flex items-center justify-between bg-slate-900/90 border border-slate-700/70 rounded-xl px-3 py-2.5">
+            <div class="min-w-0 pr-2">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-semibold text-white truncate">${t.description || t.category}</span>
+                ${kindBadge}
+              </div>
+              <p class="text-[11px] text-slate-400 mt-0.5">${dateLabel} • ${t.category} • ${t.payment_method}${accName}</p>
+            </div>
+            <div class="flex items-center gap-2.5 shrink-0">
+              <span class="text-xs font-bold ${isExp ? 'text-rose-400' : 'text-emerald-400'}">
+                ${isExp ? '-' : '+'} S/ ${Number(t.amount).toFixed(2)}
+              </span>
+              <button onclick="deleteTx('${t.id}')" class="text-slate-500 hover:text-rose-400 text-xs px-1" title="Eliminar">✕</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderDashboard() {
+      const expenses = state.transactions.filter(t => t.movement_type === 'expense');
+      const incomes = state.transactions.filter(t => t.movement_type === 'income');
+
+      const totalIncome = incomes.reduce((s, t) => s + Number(t.amount), 0);
+      const totalExpense = expenses.reduce((s, t) => s + Number(t.amount), 0);
+      const net = totalIncome - totalExpense;
+
+      document.getElementById('kpi-income').textContent = `S/ ${totalIncome.toFixed(2)}`;
+      document.getElementById('kpi-expense').textContent = `S/ ${totalExpense.toFixed(2)}`;
+      const netEl = document.getElementById('kpi-net');
+      netEl.textContent = `S/ ${net.toFixed(2)}`;
+      netEl.className = `text-sm font-bold mt-0.5 ${net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+
+      // Termómetro contra meta base de S/ 374
+      const budgetTarget = 374;
+      const pct = Math.min(Math.round((totalExpense / budgetTarget) * 100), 100);
+      document.getElementById('budget-pct').textContent = `${Math.round((totalExpense / budgetTarget) * 100)}%`;
+      const bar = document.getElementById('budget-bar');
+      bar.style.width = `${pct}%`;
+      bar.className = `h-full transition-all duration-300 ${totalExpense > budgetTarget ? 'bg-rose-500' : 'bg-emerald-500'}`;
+
+      // Gráfica 1: Por Categoría
+      const catMap = {};
+      expenses.forEach(e => { catMap[e.category] = (catMap[e.category] || 0) + Number(e.amount); });
+      if (state.charts.category) state.charts.category.destroy();
+      state.charts.category = new Chart(document.getElementById('chart-category'), {
+        type: 'doughnut',
+        data: {
+          labels: Object.keys(catMap),
+          datasets: [{
+            data: Object.values(catMap),
+            backgroundColor: ['#10b981', '#38bdf8', '#f59e0b', '#a855f7', '#f43f5e'],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { color: '#cbd5e1', font: { size: 10 } } } }
+        }
+      });
+
+      // Gráfica 2: Fijo vs Variable vs Extraordinario
+      const kindTotals = { Fijo: 0, Variable: 0, Extraordinario: 0 };
+      expenses.forEach(e => {
+        if (e.expense_kind === 'fixed') kindTotals.Fijo += Number(e.amount);
+        else if (e.expense_kind === 'variable') kindTotals.Variable += Number(e.amount);
+        else if (e.expense_kind === 'extraordinary') kindTotals.Extraordinario += Number(e.amount);
+      });
+      if (state.charts.kind) state.charts.kind.destroy();
+      state.charts.kind = new Chart(document.getElementById('chart-kind'), {
+        type: 'bar',
+        data: {
+          labels: Object.keys(kindTotals),
+          datasets: [{
+            label: 'Soles (S/)',
+            data: Object.values(kindTotals),
+            backgroundColor: ['#38bdf8', '#10b981', '#f59e0b'],
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: '#cbd5e1', font: { size: 10 } }, grid: { display: false } },
+            y: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: '#1e293b' } }
+          }
+        }
+      });
+    }
+
+    function exportCSV() {
+      if (!state.transactions.length) return alert('No hay datos en este mes para exportar.');
+      const headers = ['Fecha', 'Tipo', 'Tipo_Gasto', 'Categoria', 'Descripcion', 'Medio_Pago', 'Monto'];
+      const rows = state.transactions.map(t => [
+        new Date(t.occurred_at).toLocaleDateString('es-PE'),
+        t.movement_type,
+        t.expense_kind || '',
+        t.category,
+        `"${(t.description || '').replace(/"/g, '""')}"`,
+        t.payment_method,
+        Number(t.amount).toFixed(2)
+      ]);
+      const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `finanzas_${document.getElementById('month-filter').value}.csv`;
+      a.click();
+    }
+
+    init();
+  </script>
+</body>
+</html>
